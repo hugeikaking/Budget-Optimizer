@@ -102,6 +102,7 @@ Public Sub ImportBudgetSheet1()
     Dim prevAlerts As Boolean, prevScreen As Boolean, prevEvents As Boolean
     Dim phase As String, errNum As Long, errText As String
     Dim backupName As String, suffix As Long, snapshotName As String
+    Dim importedSheetName As String
 
     prevAlerts = Application.DisplayAlerts
     prevScreen = Application.ScreenUpdating
@@ -134,6 +135,7 @@ Public Sub ImportBudgetSheet1()
     On Error GoTo Failed
     If ws Is Nothing Then Err.Raise vbObjectError + 261, , _
         "Downloaded workbook has neither CSK nor Sheet1."
+    importedSheetName = ws.Name
     If ws.Cells(ws.Rows.Count, H40_COL).End(xlUp).Row < 8 Then _
         Err.Raise vbObjectError + 262, , "Selected worksheet has too few H40 rows in column S."
 
@@ -170,7 +172,7 @@ Public Sub ImportBudgetSheet1()
     Application.EnableEvents = prevEvents
     Application.DisplayAlerts = prevAlerts
     Application.ScreenUpdating = prevScreen
-    MsgBox "Imported " & ws.Name & " as Budget_Data." & vbCrLf & _
+    MsgBox "Imported " & importedSheetName & " as Budget_Data." & vbCrLf & _
            "Previous Budget_Data backup: " & IIf(Len(snapshotName) > 0, snapshotName, "(none)") & vbCrLf & _
            "IMPORTANT: Verify H40, model rows, rolling months, and existing" & vbCrLf & _
            "Edit_Plan source row numbers before refreshing Budget_Trial." & vbCrLf & _
