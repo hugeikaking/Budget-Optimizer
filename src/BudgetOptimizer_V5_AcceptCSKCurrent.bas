@@ -19,6 +19,7 @@ Public Sub AcceptCSKAsCurrentV5()
     Dim stage As String, n As Long, desc As String
     Dim prevEvents As Boolean, prevScreen As Boolean, errN As Long, errD As String
     Dim editBackName As String, ovBackName As String
+    Dim copiedRows As Long
     Dim alreadyChanged As Boolean
 
     prevEvents = Application.EnableEvents
@@ -152,8 +153,10 @@ Failed:
     On Error Resume Next
     If alreadyChanged Then
         If Not editBackup Is Nothing Then
-            pl.Range("A2:J" & Application.Max(2, pl.Cells(pl.Rows.Count, 2).End(xlUp).Row)).ClearContents
-            editBackup.UsedRange.Copy Destination:=pl.Range("A1")
+            copiedRows = Application.Max(2, lastPl)
+            pl.Range("A2:J" & copiedRows).ClearContents
+            If lastPl >= 2 Then _
+                editBackup.Range("A2:J" & lastPl).Copy Destination:=pl.Range("A2")
         End If
         If Not ovBackup Is Nothing Then
             ovBackup.Range("E40:P" & lastOv).Copy Destination:=ov.Range("E40")
@@ -228,11 +231,8 @@ Private Sub ACReadMonths(ByVal src As Worksheet, ByRef keys() As Long, ByRef hdr
         If keys(m) = 0 Then keys(m) = ACMonth(src.Cells(hdr, 24 + m).Value2)
         If keys(m) = 0 Then Err.Raise vbObjectError + 899, , "Unrecognized month in CSK at position " & m
         If m > 0 Then
-            If keys(m) <> ACFYMonth(keys(m - 1) \ 100, keys(m - 1) Mod 100 - 3) Then
-                ' Proper consecutive-month check, including December->January.
-                If keys(m) <> ACNextMonth(keys(m - 1)) Then _
-                    Err.Raise vbObjectError + 900, , "Nonconsecutive rolling months in CSK."
-            End If
+            If keys(m) <> ACNextMonth(keys(m - 1)) Then _
+                Err.Raise vbObjectError + 900, , "Nonconsecutive rolling months in CSK."
         End If
     Next m
 End Sub
