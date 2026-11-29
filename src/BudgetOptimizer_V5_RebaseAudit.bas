@@ -215,7 +215,6 @@ NextParameter:
                             status = "NO_MONTH"
                             detail = "Overview month missing in current source rolling window."
                         Else
-                            Dim scanModel As String
                             For m = headerRow + 1 To lastSrc
                                 If modelByRow.Exists(CStr(m)) Then
                                     If StrComp(CStr(modelByRow(CStr(m))), model, vbTextCompare) = 0 Then
@@ -242,7 +241,11 @@ NextParameter:
 
                     report.Cells(outputRow, 1).Value2 = "SET_QTY"
                     report.Cells(outputRow, 2).Value2 = r
-                    report.Cells(outputRow, 3).Value2 = IIf(sourceModels.Exists(model), sourceModels(model), 0)
+                    If sourceModels.Exists(model) Then
+                        report.Cells(outputRow, 3).Value2 = CLng(sourceModels(model))
+                    Else
+                        report.Cells(outputRow, 3).Value2 = 0
+                    End If
                     report.Cells(outputRow, 4).Value2 = model
                     report.Cells(outputRow, 5).Value2 = "(all H40s)"
                     report.Cells(outputRow, 6).Value2 = "Set QTY"
