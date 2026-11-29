@@ -93,47 +93,111 @@ End Sub
 ' Source file is opened read-only. Any old imported Budget_Data is replaced only
 ' after explicit confirmation. Neither external source nor user's Sheet1 is edited.
 Public Sub ImportBudgetSheet1()
-    Dim f As Variant, wb As Workbook, ws As Worksheet, old As Worksheet
-    Dim prevAlerts As Boolean, prevScreen As Boolean
-    On Error GoTo Failed
-    f = Application.GetOpenFilename("Excel Workbooks (*.xlsx;*.xlsm),*.xlsx;*.xlsm", , "Choose workbook containing Sheet1")
-    If VarType(f) = vbBoolean Then Exit Sub
-    If CStr(f) = ThisWorkbook.FullName Then
-        MsgBox "You selected the tool workbook itself. No import needed if Sheet1 is already here.", vbInformation
-        Exit Sub
-    End If
-    Set old = FindSheet(SOURCE_IMPORTED)
-    If Not old Is Nothing Then
-        If MsgBox("Replace existing Budget_Data snapshot? Base26 and Edit_Plan are preserved.", vbYesNo + vbQuestion) <> vbYes Then Exit Sub
-    End If
+    ' CSK is the current official source sheet name. Legacy Sheet1 is accepted.
+    ' Preserve the preceding Budget_Data as a dated in-workbook snapshot.
+    ' This routine imports only; it does NOT rebuild Budget_Trial or reapply
+    ' line-number-based Edit_Plan entries automatically.
+    Dim f As Variant, wb As Workbook, ws As Worksheet
+    Dim old As Worksheet, staged As Worksheet, archived As Worksheet
+    Dim prevAlerts As Boolean, prevScreen As Boolean, prevEvents As Boolean
+    Dim phase As String, errNum As Long, errText As String
+    Dim backupName As String, suffix As Long, snapshotName As String
+
     prevAlerts = Application.DisplayAlerts
     prevScreen = Application.ScreenUpdating
-    Application.ScreenUpdating = False
+    prevEvents = Application.EnableEvents
+    On Error GoTo Failed
+    phase = "Select source workbook"
+    f = Application.GetOpenFilename( _
+        "Excel Workbooks (*.xls;*.xlsx;*.xlsm),*.xls;*.xlsx;*.xlsm", _
+        , "Select updated budget workbook containing CSK (or Sheet1)")
+    If VarType(f) = vbBoolean Then Exit Sub
+    If StrComp(CStr(f), ThisWorkbook.FullName, vbTextCompare) = 0 Then _
+        Err.Raise vbObjectError + 260, , "Select the downloaded source file, not this optimizer."
+
+    Set old = FindSheet(SOURCE_IMPORTED)
+    If Not old Is Nothing Then
+        If MsgBox("Import latest CSK/Sheet1 as Budget_Data?" & vbCrLf & _
+                  "Current Budget_Data will be kept as a dated backup sheet." & vbCrLf & _
+                  "Edit_Plan and monthly targets remain unchanged; you must" & vbCrLf & _
+                  "verify row and month alignment BEFORE refreshing Trial.", _
+                  vbQuestion + vbYesNo, "Update source budget") <> vbYes Then Exit Sub
+    End If
+
+    phase = "Open downloaded source workbook"
     Set wb = Workbooks.Open(Filename:=CStr(f), ReadOnly:=True, UpdateLinks:=0)
     Set ws = Nothing
     On Error Resume Next
-    Set ws = wb.Worksheets(SOURCE_LOCAL)
+    Set ws = wb.Worksheets("CSK")
+    If ws Is Nothing Then Set ws = wb.Worksheets(SOURCE_LOCAL)
+    Err.Clear
     On Error GoTo Failed
-    If ws Is Nothing Then Err.Raise vbObjectError + 100, , "Selected workbook has no Sheet1"
-    If Not old Is Nothing Then
-        Application.DisplayAlerts = False
-        old.Delete
-        Application.DisplayAlerts = prevAlerts
-    End If
+    If ws Is Nothing Then Err.Raise vbObjectError + 261, , _
+        "Downloaded workbook has neither CSK nor Sheet1."
+    If ws.Cells(ws.Rows.Count, H40_COL).End(xlUp).Row < 8 Then _
+        Err.Raise vbObjectError + 262, , "Selected worksheet has too few H40 rows in column S."
+
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    phase = "Copy new source to temporary sheet"
     ws.Copy After:=ThisWorkbook.Worksheets(ThisWorkbook.Worksheets.Count)
-    ActiveSheet.Name = SOURCE_IMPORTED
+    Set staged = ActiveSheet
+    staged.Name = "BD_Import_New"
+
+    phase = "Archive the previous Budget_Data"
+    If Not old Is Nothing Then
+        backupName = "BD_prev_" & Format$(Now, "yymmdd_hhnnss")
+        snapshotName = backupName
+        suffix = 1
+        Do While Not FindSheet(snapshotName) Is Nothing
+            snapshotName = Left$(backupName, 27) & "_" & CStr(suffix)
+            suffix = suffix + 1
+            If suffix > 100 Then Err.Raise vbObjectError + 263, , _
+                "Could not allocate backup sheet name."
+        Loop
+        old.Name = snapshotName
+        Set archived = old
+    End If
+
+    phase = "Activate updated Budget_Data"
+    staged.Name = SOURCE_IMPORTED
+    Set staged = Nothing
+
+    phase = "Close downloaded source workbook"
     wb.Close SaveChanges:=False
     Set wb = Nothing
+
+    Application.EnableEvents = prevEvents
+    Application.DisplayAlerts = prevAlerts
     Application.ScreenUpdating = prevScreen
-    SetupBudgetOptimizerSheet1
-    MsgBox "Sheet1 imported into Budget_Data. Cross-workbook formulas, if any, still need verification.", vbInformation
+    MsgBox "Imported " & ws.Name & " as Budget_Data." & vbCrLf & _
+           "Previous Budget_Data backup: " & IIf(Len(snapshotName) > 0, snapshotName, "(none)") & vbCrLf & _
+           "IMPORTANT: Verify H40, model rows, rolling months, and existing" & vbCrLf & _
+           "Edit_Plan source row numbers before refreshing Budget_Trial." & vbCrLf & _
+           "No Setup macro was run and Trial was not rebuilt.", vbInformation
     Exit Sub
+
 Failed:
+    errNum = Err.Number
+    errText = Err.Description
     On Error Resume Next
+    ' Roll back only if the staged sheet is still temporary. No old data
+    ' is deleted. Reclaim Budget_Data name if archiving already occurred.
+    If Not staged Is Nothing Then
+        If staged.Name = "BD_Import_New" Then
+            Application.DisplayAlerts = False
+            staged.Delete
+        End If
+    End If
+    If Not archived Is Nothing Then
+        If FindSheet(SOURCE_IMPORTED) Is Nothing Then archived.Name = SOURCE_IMPORTED
+    End If
     If Not wb Is Nothing Then wb.Close SaveChanges:=False
-    Application.DisplayAlerts = True
-    Application.ScreenUpdating = True
-    MsgBox "Import failed: " & Err.Number & " - " & Err.Description, vbExclamation
+    Application.DisplayAlerts = prevAlerts
+    Application.EnableEvents = prevEvents
+    Application.ScreenUpdating = prevScreen
+    MsgBox "Import failed at " & phase & " (" & errNum & "): " & errText & vbCrLf & _
+        "Check Budget_Data and the previous snapshot before proceeding.", vbExclamation
 End Sub
 
 ' Recalculate a fully separate trial copy. No direct writes to source.
